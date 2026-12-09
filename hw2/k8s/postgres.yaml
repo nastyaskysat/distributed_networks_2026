@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: achievement2-postgres
+  namespace: student-16
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: achievement2-postgres
+  template:
+    metadata:
+      labels:
+        app: achievement2-postgres
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: node-16
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: achievement2
+            - name: POSTGRES_USER
+              value: achievement2
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: achievement2-db
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "achievement2", "-d", "achievement2"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+      volumes:
+        - name: postgres-data
+          hostPath:
+            path: /var/lib/student-16/achievement2-postgres
+            type: DirectoryOrCreate
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: achievement2-postgres
+  namespace: student-16
+spec:
+  selector:
+    app: achievement2-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

@@ -37,10 +37,6 @@ class NumberRepository:
                     "CREATE TABLE IF NOT EXISTS processed_numbers ("
                     "number INTEGER PRIMARY KEY)"
                 )
-                cursor.execute(
-                    "CREATE TABLE IF NOT EXISTS service_state ("
-                    "name TEXT PRIMARY KEY, value INTEGER NOT NULL)"
-                )
 
     def process(self, number: int) -> tuple[bool, str | None]:
         """Atomically validate and save a number. False means a business error."""
@@ -49,28 +45,22 @@ class NumberRepository:
                 # One short database lock keeps concurrent HTTP requests ordered.
                 cursor.execute("SELECT pg_advisory_xact_lock(42)")
                 cursor.execute(
-                    "SELECT value FROM service_state WHERE name = 'last_processed'"
-                )
-                row = cursor.fetchone()
-                if row is not None and number == row[0] - 1:
-                    return False, (
-                        f"number {number} is one less than the last processed "
-                        f"number {row[0]}"
-                    )
-
-                cursor.execute(
                     "SELECT 1 FROM processed_numbers WHERE number = %s", (number,)
                 )
                 if cursor.fetchone() is not None:
                     return False, f"number {number} has already been processed"
 
                 cursor.execute(
-                    "INSERT INTO processed_numbers(number) VALUES (%s)", (number,)
+                    "SELECT 1 FROM processed_numbers WHERE number = %s", (number + 1,)
                 )
+                if cursor.fetchone() is not None:
+                    return False, (
+                        f"number {number} is one less than an already processed "
+                        f"number {number + 1}"
+                    )
+
                 cursor.execute(
-                    "INSERT INTO service_state(name, value) VALUES ('last_processed', %s) "
-                    "ON CONFLICT(name) DO UPDATE SET value = EXCLUDED.value",
-                    (number,),
+                    "INSERT INTO processed_numbers(number) VALUES (%s)", (number,)
                 )
         return True, None
 
@@ -142,7 +132,9 @@ def main() -> None:
         "DATABASE_URL", "postgresql://hw2:hw2@127.0.0.1:5432/hw2"
     )
     IncrementRequestHandler.service = build_service(database_url, max_number)
-    server = ThreadingHTTPServer(("127.0.0.1", 8000), IncrementRequestHandler)
+    host = os.getenv("HOST", "127.0.0.1")
+    port = int(os.getenv("PORT", "8000"))
+    server = ThreadingHTTPServer((host, port), IncrementRequestHandler)
     server.serve_forever()
 
 

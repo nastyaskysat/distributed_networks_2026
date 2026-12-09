@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: achievement2-config
+  namespace: student-16
+data:
+  MAX_NUMBER: "1000000"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: achievement2-app
+  namespace: student-16
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: achievement2-app
+  template:
+    metadata:
+      labels:
+        app: achievement2-app
+    spec:
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16-alpine
+          command: ["sh", "-c", "until pg_isready -h achievement2-postgres -p 5432; do sleep 3; done"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      containers:
+        - name: app
+          image: nastyaskysat/achievement2:1.0.0
+          ports:
+            - containerPort: 8000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: achievement2-db
+                  key: database-url
+            - name: MAX_NUMBER
+              valueFrom:
+                configMapKeyRef:
+                  name: achievement2-config
+                  key: MAX_NUMBER
+          readinessProbe:
+            tcpSocket:
+              port: 8000
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: achievement2-app
+  namespace: student-16
+spec:
+  selector:
+    app: achievement2-app
+  ports:
+    - port: 80
+      targetPort: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: achievement2-app
+  namespace: student-16
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: achievement2.student-16.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: achievement2-app
+                port:
+                  number: 80
